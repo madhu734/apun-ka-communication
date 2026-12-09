@@ -6,11 +6,15 @@ const appURL=location.hostname==='chat.tmadhu.me'&&!import.meta.env.VITE_PB_URL?
 const pb=new PocketBase(appURL);
 // The public PocketBase route streams events without the web proxy's buffering.
 const realtime=appURL===pocketBaseURL?pb:new PocketBase(pocketBaseURL,pb.authStore);
+// Session checks own sign-out so a late or resource-specific 401 cannot clear a newer login.
+pb.autoClearAuthStore(false);
+realtime.autoClearAuthStore(false);
 pb.autoCancellation(false);
 const device=localStorage.akDevice||(localStorage.akDevice=crypto.randomUUID());
 const $=id=>document.getElementById(id);
 const app=$('app');
 const logo='<div class="logo"><img src="/mark.svg" alt=""><div>Apun Ka<span class="sub">Communication</span></div></div>';
+const androidDownload = '<a class="android-download" href="https://github.com/madhu734/personal_communication/releases/latest/download/Apun-Ka-Communication-latest.apk">Download Android app (APK)</a>';
 const glyphs={phone:'<path d="M4 4h4l2 5-3 2a14 14 0 0 0 6 6l2-3 5 2v4c-9 2-18-7-16-16z"/>',video:'<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',attach:'<path d="m8 13 7-7a3 3 0 1 1 4 4l-9 9a5 5 0 0 1-7-7l8-8m-4 9a1.5 1.5 0 0 0 2 2l7-7"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11a6 6 0 0 0 12 0m-6 6v4m-3 0h6"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3m-9-9h3m12 0h3m-15-6 2 2m8 8 2 2m0-12-2 2m-8 8-2 2"/>'};
 glyphs.micOff='<path d="m3 3 18 18M9 9v3a3 3 0 0 0 5 2m1-4V5a3 3 0 0 0-5.8-1M6 11a6 6 0 0 0 10 4.5M18 11v1m-6 5v4m-3 0h6"/>';
 glyphs.videoOff='<path d="m3 3 18 18M9 6h4a2 2 0 0 1 2 2v3m0-1 6-3v10l-3-1.5M3 8v8a2 2 0 0 0 2 2h8a2 2 0 0 0 1.5-.7"/>';
@@ -60,7 +64,7 @@ const getHash=()=>location.hash.slice(1);
 function gate(mode='login',token=''){
  const titles={login:'Welcome back',signup:'Create your account',forgot:'Recover your account',otp:'Enter your recovery code',sent:'Check your inbox',reset:'Choose a new password',email:'Confirm your new email'};
  const description={login:'Sign in to your private conversations.',signup:'Use an email address you can access for account recovery.',forgot:'Choose how you want to reset your password.',otp:'Enter the code from your email and choose a new password.',sent:'If the address belongs to an account, a reset link should arrive shortly.',reset:'Your new password will sign out the previous session.',email:'Enter your current password to finish changing your email address.'};
- app.innerHTML=`<section class="gate"><div class="intro">${logo}<div><h1>Good to<br> <em>hear from you.</em></h1><p>A private place to chat, catch up and call your people.</p></div><div class="rings"></div></div><div class="entry"><section class="panel"><h2>${titles[mode]}</h2><p>${description[mode]}</p><form id="authform"></form><div class="gate-links">${mode==='login'?'<button class="link" id="forgot">Forgot your password?</button><button class="link" id="signup">Create an account</button>':'<button class="link" id="back">Back to sign in</button>'}</div></section></div></section>`;
+ app.innerHTML=`<section class="gate"><div class="intro">${logo}<div><h1>Good to<br> <em>hear from you.</em></h1><p>A private place to chat, catch up and call your people.</p></div><div class="rings"></div></div><div class="entry"><section class="panel"><h2>${titles[mode]}</h2><p>${description[mode]}</p><form id="authform"></form><div class="gate-links">${mode==='login'?'<button class="link" id="forgot">Forgot your password?</button><button class="link" id="signup">Create an account</button>':'<button class="link" id="back">Back to sign in</button>'}</div>${mode==='login'?androidDownload:''}</section></div></section>`;
  const f=$('authform');
  if(mode==='login'){
   f.innerHTML=emailField()+field('Password','pw','password','autocomplete="current-password"')+submit('Sign in');
@@ -109,14 +113,27 @@ async function shell(){
  if($('timeline')){clearInterval(heartbeat);heartbeat=setInterval(tick,8000)}
 }
 
+async function checkSession(){
+ const token=pb.authStore.token;
+ try{await api('/account/session')}
+ catch(e){
+  if((e.status===401||e.status===403)&&token===pb.authStore.token&&!changingPassword){
+   await signout(true);
+   return false;
+  }
+  throw e;
+ }
+ return token===pb.authStore.token;
+}
+
 async function loadConversations(){
  try{
-  await api('/account/session');
+  if(!await checkSession())return;
   await refreshInbox();
   if(conversation)await sync();
   connectRealtime();
   $('timeline').dataset.ready='true';
- }catch(e){if(e.status===401||e.status===403)return signout(true);$('status').textContent='Connection interrupted';toast(reason(e))}
+ }catch(e){if($('status')){$('status').textContent='Connection interrupted';toast(reason(e))}}
 }
 async function refreshInbox(preferred){
  if(preferred)inboxFocus=preferred;
@@ -486,13 +503,13 @@ let readKey,deliveredKey;
 function markDelivered(){if(!conversation)return;const last=ordered().filter(m=>m.sender!==usr()).at(-1);if(last&&last.id!==deliveredKey){deliveredKey=last.id;api('/conversations/'+conversation+'/delivered','PUT',{message:last.id}).catch(()=>deliveredKey=null)}}
 function markRead(){if(document.hidden||!conversation)return;const list=ordered();const last=list.at(-1);if(last&&last.id!==readKey){readKey=last.id;api('/conversations/'+conversation+'/read','PUT',{message:last.id}).catch(()=>readKey=null)}}
 let syncing=false,changingPassword=false;
-async function tick(){if(syncing||changingPassword||!usr()||!$('timeline'))return;const token=pb.authStore.token;syncing=true;try{
- await api('/account/session');
+async function tick(){if(syncing||changingPassword||!usr()||!$('timeline'))return;syncing=true;try{
+ if(!await checkSession())return;
  connectRealtime();
  if(!realtime.realtime.isConnected||Date.now()-lastInboxRefresh>30000)await refreshInbox();
  if(conversation&&!document.hidden)await api('/conversations/'+conversation+'/presence','PUT',{typing:false});
  if(conversation){if(!realtime.realtime.isConnected)await sync();await refreshCall()}
-}catch(e){if((e.status===401||e.status===403)&&token===pb.authStore.token&&!changingPassword)await signout(true)}finally{syncing=false}}
+}catch{/* A later heartbeat retries transient failures. */}finally{syncing=false}}
 let subscriptionJob,subscriptionToken;
 function connectRealtime(){
  if(!usr()||subscriptionJob)return;
@@ -541,7 +558,7 @@ function modal(title,fields,action,messageId=''){
 function settings(){
  const me=pb.authStore.record;
  modal('Account',`<div class="account-profile"><span class="circle" id="accountAvatar"></span><div><strong>${escape(personName(me,'Your profile'))}</strong><span class="sub">${escape(me.email)}</span></div></div>
- <div class="account-actions"><button type="button" id="profileEdit">Edit profile</button><button type="button" id="emailChange">Change email</button><button type="button" id="passwordChange">Change password</button><button type="button" id="notify">Enable browser notifications</button><button type="button" class="danger" id="logout">Sign out</button></div>`);
+ <div class="account-actions"><button type="button" id="profileEdit">Edit profile</button><button type="button" id="emailChange">Change email</button><button type="button" id="passwordChange">Change password</button><button type="button" id="notify">Enable browser notifications</button>${androidDownload}<button type="button" class="danger" id="logout">Sign out</button></div>`);
  showAvatar($('accountAvatar'),me,personName(me,'Your profile'),'192x192');
  button('profileEdit',editProfile);
  button('logout',()=>signout());

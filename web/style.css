@@ -23,8 +23,8 @@ dialog{border:1px solid var(--line);border-radius:22px;padding:25px;background:v
 .account-profile{display:flex;align-items:center;gap:13px;min-width:0;overflow-wrap:anywhere}
 .account-profile .circle{width:60px;height:60px;border-radius:19px}
 .account-actions{display:grid;gap:6px}
-.account-actions button{padding:11px 12px;text-align:left;border:1px solid var(--line);border-radius:10px}
-.account-actions button:hover{background:#eef4ed}
+.account-actions button,.account-actions .android-download{padding:11px 12px;text-align:left;border:1px solid var(--line);border-radius:10px}
+.account-actions button:hover,.account-actions .android-download:hover{background:#eef4ed}
 .remove-photo{display:flex;align-items:center;gap:8px}
 .remove-photo input{width:auto}
 .emoji-picker,.reaction-chips{display:flex;flex-wrap:wrap;gap:5px}
@@ -81,3 +81,6 @@ dialog{border:1px solid var(--line);border-radius:22px;padding:25px;background:v
 .deleted-message p{font-style:italic;color:var(--muted)}
 .bubble-actions button.message-more{font-size:16px;line-height:1;min-width:25px}
 .receipt{font-size:11px;letter-spacing:-2px;padding-right:2px;color:#758880}.receipt.seen{color:#168b87}
+
+.android-download{display:inline-flex;align-items:center;min-height:44px;color:var(--green);font-weight:650;text-underline-offset:3px}
+.panel>.android-download{margin-top:12px}
