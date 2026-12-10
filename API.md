@@ -35,6 +35,8 @@ All paths below start at `/api/app`. Collection writes for chat, calls, membersh
 
 | Method and path | Input and result |
 |---|---|
+| DELETE `/conversations/{id}?scope=me` | Removes the conversation and past history for this account on all its devices. A new message or call can reopen the chat. Returns 204. |
+| DELETE `/conversations/{id}?scope=everyone` | Either participant can permanently remove the conversation, its messages, media, reactions, call records and pending notifications for both people. Repeated deletion returns 204. |
 | GET `/conversations/{id}/people` | Returns `[{id,name,avatar}]`. |
 | GET `/inbox` | Returns `{chats,requests}` for the current user. Chats have `{id,peer}` and pending requests have `{id,peer,incoming,note}`. |
 | GET `/members/search?q=…` | Searches display names or matches a full email address. Returns up to 20 `{id,name}` results. |
