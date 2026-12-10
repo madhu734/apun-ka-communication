@@ -119,7 +119,7 @@ func visibleCall(app core.App, id, user string) (*core.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	if user != call.GetString("caller") && user != call.GetString("receiver") {
+	if (user != call.GetString("caller") && user != call.GetString("receiver")) || slices.Contains(call.GetStringSlice("hidden_for"), user) {
 		return nil, errMissing
 	}
 	return call, nil
@@ -171,6 +171,9 @@ func (s *service) startCall(e *core.RequestEvent) error {
 		call.Set("status", "ringing")
 		call.Set("ring_expires_at", expires)
 		if err := tx.Save(call); err != nil {
+			return err
+		}
+		if err := revealConversation(tx, conv); err != nil {
 			return err
 		}
 		return enqueue(tx, receiver, "incoming_call", call.Id, expires)
@@ -460,6 +463,7 @@ func (s *service) maintain() {
 	if s.room == nil {
 		return
 	}
+	s.cleanRemovedRooms()
 	calls, err := s.app.FindRecordsByFilter("calls", "status = 'accepted' || status = 'connected' || cleanup_pending = true", "", 0, 0)
 	if err != nil {
 		s.app.Logger().Error("Call reconciliation failed", "error", err)

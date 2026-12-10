@@ -92,7 +92,7 @@ function gate(mode='login',token=''){
 
 async function signout(remote=false){if(!remote){try{if(notificationDevice)await api('/devices/'+notificationDevice,'DELETE');await api('/account/logout','POST',{})}catch(e){if(e.status!==401)toast(reason(e))}}
  clearInterval(heartbeat);clearTimeout(typingTimer);clearTimeout(qualityTimer);for(const off of subscriptionOff)off();subscriptionOff=[];await stopMedia();
- if(recording?.state==='recording'){recording.onstop=()=>recording.stream.getTracks().forEach(t=>t.stop());recording.stop()}
+ discardRecording()
  fileToken='';fileTokenAt=0;fileTokenRequest=null;
  clearTimeout(inboxTimer);inboxSequence++;inboxFocus=null;conversationList=[];people={};chatRequests=[];lastInboxRefresh=0;
  for(const url of mediaUrls)URL.revokeObjectURL(url);mediaUrls=[];conversation=null;messages.clear();hiddenMessages.clear();call=null;pendingSend=null;reply=null;attachment=null;notificationDevice=null;
@@ -100,9 +100,10 @@ async function signout(remote=false){if(!remote){try{if(notificationDevice)await
 }
 
 async function shell(){
- app.innerHTML=`<section class="shell"><aside class="side">${logo}<div class="chat-nav"><h2>Chats</h2><div class="chat-nav-actions"><button id="findPeople" type="button">Find people</button><button id="requests" type="button">Requests <span id="requestCount" hidden></span></button></div><nav id="contacts" class="contacts" aria-label="Chats"></nav></div><button class="me" id="settings"><span class="circle">⚙</span><span class="name">Account<span class="sub">Settings</span></span></button></aside><section class="pane"><header class="bar"><span class="circle" id="avatar">–</span><div><strong id="peer">Conversations</strong><span id="status" class="sub">Connecting…</span></div><div class="actions" id="chatActions" hidden>${icon('audio','phone','Start audio call')}${icon('video','video','Start video call')}</div></header><div id="timeline" class="timeline" aria-label="Messages"></div><form id="composer" class="composer" hidden><div id="pending"></div><div class="compose-row">${icon('attach','attach','Attach media')}${icon('voice','mic','Record voice note')}<input id="file" type="file" accept="image/jpeg,image/png,image/webp,audio/*,video/mp4,video/webm" hidden><textarea id="text" aria-label="Message" placeholder="Write a message…" rows="1"></textarea><button class="primary" type="submit">Send</button></div></form></section></section><dialog id="modal"></dialog><section id="call" hidden aria-label="Active call"></section>`;
+ app.innerHTML=`<section class="shell"><aside class="side">${logo}<div class="chat-nav"><h2>Chats</h2><div class="chat-nav-actions"><button id="findPeople" type="button">Find people</button><button id="requests" type="button">Requests <span id="requestCount" hidden></span></button></div><nav id="contacts" class="contacts" aria-label="Chats"></nav></div><button class="me" id="settings"><span class="circle">⚙</span><span class="name">Account<span class="sub">Settings</span></span></button></aside><section class="pane"><header class="bar"><span class="circle" id="avatar">–</span><div><strong id="peer">Conversations</strong><span id="status" class="sub">Connecting…</span></div><div class="actions" id="chatActions" hidden><button class="icon" id="deleteChat" type="button" aria-label="Delete conversation" title="Delete conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg></button>${icon('audio','phone','Start audio call')}${icon('video','video','Start video call')}</div></header><div id="timeline" class="timeline" aria-label="Messages"></div><form id="composer" class="composer" hidden><div id="pending"></div><div class="compose-row">${icon('attach','attach','Attach media')}${icon('voice','mic','Record voice note')}<input id="file" type="file" accept="image/jpeg,image/png,image/webp,audio/*,video/mp4,video/webm" hidden><textarea id="text" aria-label="Message" placeholder="Write a message…" rows="1"></textarea><button class="primary" type="submit">Send</button></div></form></section></section><dialog id="modal"></dialog><section id="call" hidden aria-label="Active call"></section>`;
  conversation=null;
  renderOwnProfile();
+ button('deleteChat',confirmDeleteChat);
  button('settings',settings);button('audio',()=>startCall('audio'));button('video',()=>startCall('video'));button('attach',()=>$('file').click());button('voice',voice);
  button('findPeople',findPeople);button('requests',openRequests);
  $('file').onchange=()=>{const file=$('file').files[0];if(file?.size>50*1024*1024){toast('Choose a file under 50 MiB.');return}attachment=file;renderPending()};
@@ -152,6 +153,16 @@ async function refreshInbox(preferred){
  chatRequests=result.requests;
  if(contactsChanged)renderContacts();
  if(requestsChanged)renderRequests();
+ if(conversation&&!people[conversation]){
+  const removed=conversation;
+  conversation=null;messages.clear();hiddenMessages.clear();membership=[];reactions=[];
+  reply=null;attachment=null;pendingSend=null;readKey=deliveredKey=null;
+  clearTimeout(typingTimer);typingTimer=null;
+  $('text').value=$('file').value='';renderPending();
+  discardRecording()
+  if($('modal').open&&($('modal').dataset.message||$('deleteBoth')))$('modal').close();
+  if(call?.conversation===removed){await applyCall({...call,status:'ended'})}
+ }
  if(next){
   if(next!==conversation)await select(next);
   else if(contactsChanged)renderChatHeader(people[next]);
@@ -202,6 +213,7 @@ function renderContacts(){
 async function select(id){
  if(!people[id])return;
  if(conversation===id){await sync();return}
+ discardRecording();
  conversation=id;messages.clear();hiddenMessages.clear();reactions=[];membership=[];reply=null;attachment=null;pendingSend=null;older=true;
  clearTimeout(typingTimer);typingTimer=null;readKey=null;deliveredKey=null;
  $('text').value=$('file').value='';
@@ -529,7 +541,7 @@ async function subscribe(){
     if(pb.authStore.token!==token)return;
     const r=evt.record;
     if(n==='conversations'||n==='message_requests'){scheduleInboxRefresh();return}
-    if(n==='calls'){if(r.caller===usr()||r.receiver===usr())applyCall(r).catch(e=>toast(reason(e)));return}
+    if(n==='calls'){if(r.caller===usr()||r.receiver===usr())applyCall(evt.action==='delete'?{...r,status:'ended'}:r).catch(e=>toast(reason(e)));return}
     if(r.conversation!==conversation)return;
     if(n==='message_hides'){if(evt.action==='create'){hideMessage(r.message);render();if(!messages.size&&older)sync().catch(()=>{})}return}
     if(n==='messages'){if(evt.action==='delete'){messages.delete(r.id);clearMessageTools(r.id)}else rememberMessage(r);render();markDelivered();markRead()}
@@ -554,6 +566,24 @@ function modal(title,fields,action,messageId=''){
  d.dataset.message=messageId;
  d.innerHTML=`<div class="row"><h2 style="flex:1">${escape(title)}</h2><button type="button" id="closeModal" aria-label="Close">✕</button></div><form id="dialogForm">${fields}</form>`;
  button('closeModal',()=>d.close());if(action)form('dialogForm',action);d.showModal();
+}
+function confirmDeleteChat(){
+ const id=conversation,peer=people[id];
+ if(!id||!peer)return;
+ const name=escape(personName(peer));
+ modal('Delete conversation?',`<p>Your copy of the messages, media and call history with ${name} will be removed.</p>
+ <label class="remove-photo"><input type="checkbox" id="deleteBoth"> Also delete for ${name}</label>
+ <p id="deleteScope">The other person will keep their history.</p>
+ <button type="submit" class="danger" id="confirmDelete">Delete for me</button><div class="error" role="alert"></div>`,async()=>{
+  const both=$('deleteBoth').checked;
+  await api('/conversations/'+id+'?scope='+(both?'everyone':'me'),'DELETE');
+  if($('deleteBoth'))$('modal').close();
+  await refreshInbox();
+ });
+ $('deleteBoth').onchange=e=>{
+  $('deleteScope').textContent=e.target.checked?'This permanently deletes the conversation for both people.':'The other person will keep their history.';
+  $('confirmDelete').textContent=e.target.checked?'Delete for both':'Delete for me';
+ };
 }
 function settings(){
  const me=pb.authStore.record;
@@ -628,13 +658,24 @@ async function push(){
  const j=sub.toJSON();try{notificationDevice=(await api('/devices','POST',{platform:'web',endpoint:j.endpoint,...j.keys})).id}catch(e){if(e.status!==409)throw e; await sub.unsubscribe(); const retry=(await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:config.webVapidPublicKey})).toJSON();notificationDevice=(await api('/devices','POST',{platform:'web',endpoint:retry.endpoint,...retry.keys})).id}
  toast('Browser notifications enabled.');
 }
+function discardRecording(){
+ const rec=recording;
+ recording=null;
+ if(!rec)return;
+ rec.onstop=null;
+ if(rec.state==='recording')rec.stop();
+ rec.stream.getTracks().forEach(t=>t.stop());
+ $('voice')?.classList.remove('danger');
+}
 async function voice(){
  if(recording?.state==='recording'){recording.stop();$('voice').classList.remove('danger');return}
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Voice recording is unavailable in this browser.');
- const stream=await navigator.mediaDevices.getUserMedia({audio:true});const mime=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
+ const target=conversation, stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ if(!target||conversation!==target){stream.getTracks().forEach(t=>t.stop());return}
+ const mime=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));
  const rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);const chunks=[];
  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
- rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const type=rec.mimeType.split(';')[0];const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';if($('pending')){attachment=new File(chunks,'Voice note.'+ext,{type});renderPending()}recording=null};
+ rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const type=rec.mimeType.split(';')[0];const ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';if(conversation===target&&$('pending')){attachment=new File(chunks,'Voice note.'+ext,{type});renderPending()}recording=null};
  recording=rec;rec.start();$('voice').classList.add('danger');setTimeout(()=>{if(rec.state==='recording'){rec.stop();$('voice')?.classList.remove('danger')}},120000);toast('Recording. Tap the microphone to stop.');
 }
 

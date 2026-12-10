@@ -67,6 +67,9 @@ func (s *service) inbox(e *core.RequestEvent) error {
 	pending := make([]inboxRequest, 0, len(requests))
 	profiles := make(map[string]*memberProfile)
 	for _, chat := range conversations {
+		if chat.GetString("hidden_for") == user {
+			continue
+		}
 		for _, peer := range chat.GetStringSlice("members") {
 			if peer != user {
 				profile := profiles[peer]
@@ -157,6 +160,11 @@ func (s *service) sendMessageRequest(e *core.RequestEvent) error {
 		members := []string{e.Auth.Id, body.Recipient}
 		chat, err := findConversation(tx, members)
 		if err == nil {
+			if chat.GetString("hidden_for") == e.Auth.Id {
+				if err := revealConversation(tx, chat); err != nil {
+					return err
+				}
+			}
 			result["conversation"] = chat.Id
 			return nil
 		}

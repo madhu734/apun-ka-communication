@@ -26,6 +26,7 @@ type service struct {
 
 func main() {
 	app := pocketbase.New()
+	bindConversationCleanup(app)
 	cfg := &service{
 		app:    app,
 		key:    os.Getenv("LIVEKIT_API_KEY"),
@@ -90,6 +91,7 @@ func main() {
 		g.POST("/livekit/webhook", cfg.livekitWebhook)
 		auth := g.Group("").Bind(apis.RequireAuth("users"))
 		auth.GET("/inbox", cfg.inbox)
+		auth.DELETE("/conversations/{id}", cfg.deleteConversation)
 		auth.GET("/members/search", cfg.searchMembers)
 		auth.POST("/message-requests", cfg.sendMessageRequest).Bind(apis.BodyLimit(8192))
 		auth.POST("/message-requests/{id}/accept", cfg.acceptMessageRequest)
@@ -184,6 +186,14 @@ func (s *service) bootstrap() error {
 		return os.ErrInvalid
 	}
 	return s.app.RunInTransaction(func(tx core.App) error {
+		result, err := tx.DB().NewQuery("INSERT OR IGNORE INTO _app_initial_setup (id) VALUES (1)").Execute()
+		if err != nil {
+			return err
+		}
+		added, err := result.RowsAffected()
+		if err != nil || added == 0 {
+			return err
+		}
 		users, err := tx.FindCollectionByNameOrId("users")
 		if err != nil {
 			return err

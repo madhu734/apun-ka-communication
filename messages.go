@@ -169,6 +169,9 @@ func (s *service) sendMessage(e *core.RequestEvent) error {
 		if err := tx.Save(msg); err != nil {
 			return err
 		}
+		if err := revealConversation(tx, conv); err != nil {
+			return err
+		}
 		for _, recipient := range conv.GetStringSlice("members") {
 			if recipient != e.Auth.Id {
 				return enqueue(tx, recipient, "new_message", conv.Id, time.Now().Add(15*time.Minute))
