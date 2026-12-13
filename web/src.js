@@ -617,7 +617,7 @@ async function setReaction(id,emoji){
 function renderPending(){
  const visual=attachment&&/^(image|video)\//.test(attachment.type);
  const once=visual?`<label class="remove-photo"><input type="checkbox" id="viewOnce" ${onceFile===attachment?'checked':''}> View once</label>`:'';
- const hint=visual&&onceFile===attachment?'<p class="once-hint">One opening. Android blocks screenshots. Browsers cannot block screen capture. Any caption stays in your draft.</p>':'';
+ const hint=visual&&onceFile===attachment?'<p class="once-hint">One opening, even if the download stops. Browsers and modified Android devices may allow screenshots. Any caption stays in your draft.</p>':'';
  const quote=reply?`<div class="notice">Replying to ${escape((reply.text||reply.kind).slice(0,90))} <button id="clearReply" type="button" class="link">Remove</button></div>`:'';
  const file=attachment?`<div class="notice media-pending"><span>${escape(attachment.name)}</span>${once}<button id="clearFile" type="button" class="link">Remove</button>${hint}</div>`:'';
  $('pending').innerHTML=quote+file;
