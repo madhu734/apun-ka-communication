@@ -27,7 +27,7 @@ self.addEventListener('push',event=>{
   }
   const call=p.event==='incoming_call';
   await self.registration.showNotification(call?'Incoming call':'New message',{
-   body:'Open Apun Ka Communication',tag:p.event+':'+p.id,icon:'/mark.svg',data:p
+   body:'Open Easy Communication',tag:p.event+':'+p.id,icon:'/mark.svg',data:p
   });
  })());
 });

@@ -2,7 +2,7 @@
 
 ## Unified GitHub deployment
 
-Production is **Apun Ka Projects → goriber saas → Apun Ka Communication** in Coolify. It deploys the public repository's `main` branch via a signed GitHub push webhook. PocketBase serves the existing website and its own admin/API. LiveKit is the second container in the same Docker Compose application. The production database, media, backups and private environment files remain under `/opt/private-communication` on the Oracle host.
+Production is **Apun Ka Projects → goriber saas → Easy Communication** in Coolify. It deploys the public repository's `main` branch via a signed GitHub push webhook. PocketBase serves the existing website and its own admin/API. LiveKit is the second container in the same Docker Compose application. The production database, media, backups and private environment files remain under `/opt/private-communication` on the Oracle host.
 
 ## Web and account update, 15 November 2026 (Dhaka)
 

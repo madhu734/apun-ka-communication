@@ -1,6 +1,6 @@
-# Apun Ka Communication
+# Easy Communication
 
-One Git-backed Coolify Docker Compose application, **Apun Ka Communication**, in `Apun Ka Projects → goriber saas`. The backend image builds the web client and serves it from PocketBase. PocketBase also stores accounts, conversations, messages, media, calls and notification jobs. LiveKit runs beside it and forwards encrypted WebRTC media for 1-to-1 calls, with no recording.
+One Git-backed Coolify Docker Compose application, **Easy Communication**, in `Apun Ka Projects → goriber saas`. The backend image builds the web client and serves it from PocketBase. PocketBase also stores accounts, conversations, messages, media, calls and notification jobs. LiveKit runs beside it and forwards encrypted WebRTC media for 1-to-1 calls, with no recording.
 
 - [Health check](https://pb.tmadhu.me/api/app/health) and [PocketBase admin](https://pb.tmadhu.me/_/)
 - LiveKit signalling at `wss://lk.tmadhu.me`, authenticated TURN/TLS at `turn.tmadhu.me:443`
@@ -11,7 +11,7 @@ One Git-backed Coolify Docker Compose application, **Apun Ka Communication**, in
 
 Use an email inbox you can access for password recovery. Each account supports two concurrent device sessions. A third device signs out the oldest device without removing messages or media. Password reset and email change links open the web app, and password recovery is also available by six-digit email code.
 
-Set `SMTP_USERNAME` and `SMTP_PASSWORD` in the server environment. Gmail uses TLS on port 465 and the display name is Apun Ka Communication. New-device alerts for app users are disabled. PocketBase encrypts its persisted settings with `PB_SETTINGS_KEY` (32 characters). Keep that value with the server settings outside PocketBase backups. Restored instances need the same key and must receive `--encryptionEnv=PB_SETTINGS_KEY`. After replacing a Gmail app password, update the environment file and recreate the backend.
+Set `SMTP_USERNAME` and `SMTP_PASSWORD` in the server environment. Gmail uses TLS on port 465 and the display name is Easy Communication. New-device alerts for app users are disabled. PocketBase encrypts its persisted settings with `PB_SETTINGS_KEY` (32 characters). Keep that value with the server settings outside PocketBase backups. Restored instances need the same key and must receive `--encryptionEnv=PB_SETTINGS_KEY`. After replacing a Gmail app password, update the environment file and recreate the backend.
 
 ## Update the web app
 

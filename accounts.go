@@ -21,7 +21,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/security"
 )
 
-const brand = "Apun Ka Communication"
+const brand = "Easy Communication"
 const webOrigin = "https://chat.tmadhu.me"
 
 func init() { m.Register(accountSchema, nil, "1794679200_accounts.go") }
@@ -42,6 +42,24 @@ func profileSchema(app core.App) error {
 	return app.Save(users)
 }
 
+func init() { m.Register(refreshAccountTemplates, nil, "1797300000_easy_communication.go") }
+
+func refreshAccountTemplates(app core.App) error {
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		return err
+	}
+	setAccountTemplates(users)
+	return app.Save(users)
+}
+
+func setAccountTemplates(users *core.Collection) {
+	users.ResetPasswordTemplate.Subject = "Reset your " + brand + " password"
+	users.ResetPasswordTemplate.Body = mailLayout("Reset your password", "Use the button to choose a new password.", "Reset password", webOrigin+"/#reset/{TOKEN}", "")
+	users.ConfirmEmailChangeTemplate.Subject = "Confirm your new email for " + brand
+	users.ConfirmEmailChangeTemplate.Body = mailLayout("Confirm your new email", "Open the app and enter your current password to confirm this address.", "Confirm email", webOrigin+"/#email/{TOKEN}", "")
+}
+
 func accountSchema(app core.App) error {
 	users, err := app.FindCollectionByNameOrId("users")
 	if err != nil {
@@ -51,10 +69,7 @@ func accountSchema(app core.App) error {
 	users.AuthAlert.Enabled = false
 	users.OTP.Enabled = false
 	users.UpdateRule = ptr("id = @request.auth.id && @request.body.emailVisibility:changed = false && @request.body.verified:changed = false && @request.body.current_device:isset = false && @request.body.history_cutoff:isset = false")
-	users.ResetPasswordTemplate.Subject = "Reset your Apun Ka Communication password"
-	users.ResetPasswordTemplate.Body = mailLayout("Reset your password", "Use the button to choose a new password.", "Reset password", webOrigin+"/#reset/{TOKEN}", "")
-	users.ConfirmEmailChangeTemplate.Subject = "Confirm your new email for Apun Ka Communication"
-	users.ConfirmEmailChangeTemplate.Body = mailLayout("Confirm your new email", "Open the app and enter your current password to confirm this address.", "Confirm email", webOrigin+"/#email/{TOKEN}", "")
+	setAccountTemplates(users)
 	if err := app.Save(users); err != nil {
 		return err
 	}
@@ -231,7 +246,7 @@ func (s *service) requestRecoveryCode(e *core.RequestEvent) error {
 	if err != nil {
 		return apiError(e, err)
 	}
-	title, message := "Your password recovery code", "Enter this code in Apun Ka Communication to set a new password."
+	title, message := "Your password recovery code", "Enter this code in "+brand+" to set a new password."
 	settings := s.app.Settings()
 	msg := &mailer.Message{From: mail.Address{Name: brand, Address: settings.Meta.SenderAddress}, To: []mail.Address{{Address: user.Email()}}, Subject: title + " · " + brand, Text: message + " Code: " + code + ". It expires in 10 minutes.", HTML: mailLayout(title, message, "", "", code)}
 	if err := s.app.NewMailClient().Send(msg); err != nil {
@@ -300,7 +315,7 @@ func mailLayout(title, body, action, link, code string) string {
 	if code != "" {
 		content = `<div style="background:#eef5f1;border-radius:12px;padding:16px;font-size:30px;letter-spacing:7px;font-weight:bold">` + html.EscapeString(code) + `</div><p style="font-size:13px">This code expires in 10 minutes.</p>`
 	}
-	return `<table role="presentation" width="100%" style="background:#eff4f2;color:#172c25;font-family:Arial,sans-serif"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" style="max-width:520px;background:#fff;border-radius:18px"><tr><td style="padding:28px"><div style="color:#176951;font-size:13px;font-weight:bold">Apun Ka Communication</div><h1 style="font-size:27px;margin:14px 0">` + html.EscapeString(title) + `</h1><p style="line-height:1.55">` + html.EscapeString(body) + `</p>` + content + `<p style="border-top:1px solid #e2e9e6;padding-top:16px;margin-top:24px;color:#50645d;font-size:13px">If you didn’t request this, you can ignore this email.</p></td></tr></table></td></tr></table>`
+	return `<table role="presentation" width="100%" style="background:#eff4f2;color:#172c25;font-family:Arial,sans-serif"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" style="max-width:520px;background:#fff;border-radius:18px"><tr><td style="padding:28px"><div style="color:#176951;font-size:13px;font-weight:bold">` + html.EscapeString(brand) + `</div><h1 style="font-size:27px;margin:14px 0">` + html.EscapeString(title) + `</h1><p style="line-height:1.55">` + html.EscapeString(body) + `</p>` + content + `<p style="border-top:1px solid #e2e9e6;padding-top:16px;margin-top:24px;color:#50645d;font-size:13px">If you didn’t request this, you can ignore this email.</p></td></tr></table></td></tr></table>`
 }
 
 func (s *service) mailConfig(settings *core.Settings) {

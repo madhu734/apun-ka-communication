@@ -13,8 +13,8 @@ pb.autoCancellation(false);
 const device=localStorage.akDevice||(localStorage.akDevice=crypto.randomUUID());
 const $=id=>document.getElementById(id);
 const app=$('app');
-const logo='<div class="logo"><img src="/mark.svg" alt=""><div>Apun Ka<span class="sub">Communication</span></div></div>';
-const latestApkURL='https://github.com/madhu734/personal_communication/releases/latest/download/Apun-Ka-Communication-latest.apk';
+const logo='<div class="logo"><img src="/mark.svg" alt=""><div>Easy <span class="sub">Communication</span></div></div>';
+const latestApkURL='https://github.com/madhu734/personal_communication/releases/latest/download/Easy-Communication-latest.apk';
 // A cached GitHub latest-release redirect can point to the previous APK after publication.
 const freshApkURL=()=>latestApkURL+'?download='+Date.now();
 const androidDownload=()=>`<a class="android-download" href="${freshApkURL()}">Download Android app (APK)</a>`;

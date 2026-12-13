@@ -1,4 +1,4 @@
-# Apun Ka Communication client API
+# Easy Communication client API
 
 PocketBase origin is `https://pb.tmadhu.me`. JSON uses UTF-8. Pass the PocketBase auth token in `Authorization` on authenticated requests. Sign in with `POST /api/collections/users/auth-with-password`, body `{"identity":"email","password":"…"}`, and `X-App-Device` set to a stable random installation ID (24 to 128 characters, such as a UUID). The two newest distinct device sign-ins stay active. A new third device revokes the oldest sign-in. Refresh preserves device ordering. Refresh via `POST /api/collections/users/auth-refresh` and clear local session data and media on revocation. Accounts can be created through web signup or by an administrator.
 
