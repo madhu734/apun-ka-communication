@@ -31,7 +31,7 @@ const col=name=>pb.collection(name);
 const value=(id)=>$(id).value.trim();
 const deviceHeaders={'X-App-Device':device};
 let toastTimer,heartbeat,typingTimer,conversation,conversationList=[],people={},messages=new Map(),reactions=[],membership=[],subscriptionOff=[],call,room,callDialogBusy=false,reply,attachment,recording,qualityTimer,notificationDevice,pendingSend,older=true;
-let mediaUrls=[];
+let onceFile=null,closeOnceViewer=null;
 const hiddenMessages=new Set();
 let chatRequests=[],inboxSequence=0,inboxFocus,inboxTimer,lastInboxRefresh=0;
 function toast(text){$('toast').textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',4500)}
@@ -100,7 +100,7 @@ async function signout(remote=false){if(!remote){try{if(notificationDevice)await
  discardRecording()
  fileToken='';fileTokenAt=0;fileTokenRequest=null;
  clearTimeout(inboxTimer);inboxSequence++;inboxFocus=null;conversationList=[];people={};chatRequests=[];lastInboxRefresh=0;
- for(const url of mediaUrls)URL.revokeObjectURL(url);mediaUrls=[];conversation=null;messages.clear();hiddenMessages.clear();call=null;pendingSend=null;reply=null;attachment=null;notificationDevice=null;
+ closeOnceViewer?.();onceFile=null;conversation=null;messages.clear();hiddenMessages.clear();call=null;pendingSend=null;reply=null;attachment=null;notificationDevice=null;
  pb.authStore.clear();gate();if(remote)toast('Your session ended. Sign in again to continue.');
 }
 
@@ -111,10 +111,14 @@ async function shell(){
  button('deleteChat',confirmDeleteChat);
  button('settings',settings);button('audio',()=>startCall('audio'));button('video',()=>startCall('video'));button('attach',()=>$('file').click());button('voice',voice);
  button('findPeople',findPeople);button('requests',openRequests);
- $('file').onchange=()=>{const file=$('file').files[0];if(file?.size>50*1024*1024){toast('Choose a file under 50 MiB.');return}attachment=file;renderPending()};
+ $('file').onchange=()=>{const file=$('file').files[0];if(file?.size>50*1024*1024){toast('Choose a file under 50 MiB.');return}attachment=file;onceFile=null;pendingSend=null;renderPending()};
  $('text').oninput=()=>{if(conversation&&!typingTimer)typingTimer=setTimeout(()=>{typingTimer=null;api('/conversations/'+conversation+'/presence','PUT',{typing:!!value('text')}).catch(()=>{})},900)};
  $('text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();$('composer').requestSubmit()}};
- form('composer',async()=>{await send(value('text'),false);$('text').value=''});
+ form('composer',async()=>{
+  const id=conversation,draft=$('text').value,keepDraft=!!attachment&&onceFile===attachment;
+  await send(draft.trim(),false);
+  if(!keepDraft&&conversation===id&&$('text')?.value===draft)$('text').value='';
+ });
  await loadConversations();
  if($('timeline')){clearInterval(heartbeat);heartbeat=setInterval(tick,8000)}
 }
@@ -159,7 +163,7 @@ async function refreshInbox(preferred){
  if(contactsChanged)renderContacts();
  if(requestsChanged)renderRequests();
  if(conversation&&!people[conversation]){
-  const removed=conversation;
+  const removed=conversation;closeOnceViewer?.();onceFile=null;
   conversation=null;messages.clear();hiddenMessages.clear();membership=[];reactions=[];
   reply=null;attachment=null;pendingSend=null;readKey=deliveredKey=null;
   clearTimeout(typingTimer);typingTimer=null;
@@ -219,7 +223,7 @@ async function select(id){
  if(!people[id])return;
  if(conversation===id){await sync();return}
  discardRecording();
- conversation=id;messages.clear();hiddenMessages.clear();reactions=[];membership=[];reply=null;attachment=null;pendingSend=null;older=true;
+ closeOnceViewer?.();onceFile=null;conversation=id;messages.clear();hiddenMessages.clear();reactions=[];membership=[];reply=null;attachment=null;pendingSend=null;older=true;
  clearTimeout(typingTimer);typingTimer=null;readKey=null;deliveredKey=null;
  $('text').value=$('file').value='';
  $('composer').hidden=$('chatActions').hidden=false;
@@ -340,6 +344,7 @@ async function sync(){
  reactions=r;membership=m;render(true);markDelivered();markRead();
 }
 function clearMessageTools(id){
+ if(closeOnceViewer?.message===id)closeOnceViewer();
  if(reply?.id===id){reply=null;renderPending()}
  const dialog=$('modal');
  if(dialog?.dataset.message===id){
@@ -357,6 +362,7 @@ function rememberMessage(message){
  if(hiddenMessages.has(message.id))return;
  const previous=messages.get(message.id);
  if(previous?.deleted_at&&!message.deleted_at)return;
+ if(previous?.opened_at&&!message.opened_at&&!message.deleted_at)return;
  if(message.deleted_at&&!previous?.deleted_at)clearMessageTools(message.id);
  messages.set(message.id,message);
 }
@@ -365,7 +371,7 @@ async function syncMessageDeletions(id){
  if(!first)return;
  const [hides,deleted]=await Promise.all([
   col('message_hides').getFullList({filter:filter(id),fields:'message'}),
-  col('messages').getFullList({filter:filter(id)+' && deleted_at != "" && '+pb.filter('created >= {:date}',{date:first.created})})
+  col('messages').getFullList({filter:filter(id)+' && (deleted_at != "" || opened_at != "") && '+pb.filter('created >= {:date}',{date:first.created})})
  ]);
  if(conversation!==id)return;
  hides.forEach(row=>hideMessage(row.message));
@@ -414,8 +420,15 @@ function render(stick=false){
   const clock=new Date(m.created).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
   const more='<button type="button" data-op="delete" class="message-more" aria-label="Delete message" title="Delete message">⋯</button>';
   if(m.deleted_at)return `<article class="message deleted-message ${own?'self':''}" data-id="${m.id}"><p>This message was deleted.</p><div class="bubble-actions"><small>${escape(clock)}</small>${more}</div></article>`;
+  if(m.view_once){
+   const label=m.kind==='video'?'video':'photo';
+   const content=m.opened_at?'Opened':own?`View once ${label}`:`<button class="once-open" data-op="once">Open once · ${label}</button>`;
+   return `<article class="message ${own?'self':''}" data-id="${m.id}">${content}<div class="bubble-actions"><small>${escape(clock)}${receipt}</small><button data-op="delete">Delete</button></div></article>`;
+  }
+  const visual=m.attachment&&(m.kind==='image'||m.kind==='video');
+  const extras=visual?'<button data-op="save">Save</button><button data-op="forward">Forward</button><button data-op="delete">Delete</button>':more;
   const replyMsg=messages.get(m.reply_to);
-  return `<article class="message ${own?'self':''}" data-id="${m.id}">${m.reply_to?`<div class="replyline">${escape(replyMsg?.text||'Earlier message')}</div>`:''}${m.kind==='image'?`<button data-op="file"><img data-preview="${m.id}" alt="Shared image" loading="lazy"></button>`:m.attachment?`<button class="link" data-op="file">${m.kind==='voice'?'Play voice note':'Play video'}</button>`:''}<p>${escape(m.text)}</p><div class="bubble-actions"><small>${escape(clock)}${receipt}</small><button data-op="reply">Reply</button>${own?'<button data-op="edit">Edit</button>':''}<button data-op="react" aria-label="Add reaction">React</button>${more}</div>${byMessage.has(m.id)?`<div class="reaction-chips">${reactionChips(byMessage.get(m.id))}</div>`:''}</article>`
+  return `<article class="message ${own?'self':''}" data-id="${m.id}">${m.reply_to?`<div class="replyline">${escape(replyMsg?.text||'Earlier message')}</div>`:''}${m.kind==='image'?`<button data-op="file"><img data-preview="${m.id}" alt="Shared image" loading="lazy"></button>`:m.attachment?`<button class="link" data-op="file">${m.kind==='voice'?'Play voice note':'Play video'}</button>`:''}<p>${escape(m.text)}</p><div class="bubble-actions"><small>${escape(clock)}${receipt}</small><button data-op="reply">Reply</button>${own?'<button data-op="edit">Edit</button>':''}<button data-op="react" aria-label="Add reaction">React</button>${extras}</div>${byMessage.has(m.id)?`<div class="reaction-chips">${reactionChips(byMessage.get(m.id))}</div>`:''}</article>`
  }).join(''):'<div class="empty"><img src="/mark.svg" alt=""><h3>Say hello</h3><p>Send a message, share a voice note or start a call.</p></div>');
  button('older',async()=>{const id=conversation;await historyPage('older');const rows=await loadReactions(id);if(id!==conversation)return;reactions=rows;render();box.scrollTop=scroll+box.scrollHeight-previous});
  box.onclick=e=>{const target=e.target.closest('[data-op]');if(target)chatAction(target.dataset.op,target.closest('[data-id]').dataset.id,target.dataset.emoji).catch(err=>toast(reason(err)))};
@@ -442,6 +455,12 @@ async function chatAction(op,id,emoji){
  const m=messages.get(id);if(!m)return;
  if(op==='delete'){deleteOptions(m);return}
  if(m.deleted_at)return;
+ if(m.view_once){
+  if(op==='once'&&m.sender!==usr()&&!m.opened_at)await viewOnce(m);
+  return;
+ }
+ if(op==='save'){await saveAttachment(m);return}
+ if(op==='forward'){forwardAttachment(m);return}
  if(op==='reply'){reply=m;renderPending();$('text').focus();return}
  if(op==='edit'){modal('Edit message',`<label>Message<textarea id="editText" required></textarea></label>`+submit('Save edit'),async()=>{const result=await api('/messages/'+id,'PATCH',{text:value('editText')});if(conversation===m.conversation){rememberMessage(result);render()}$('modal').close()},id);$('editText').value=m.text;return}
  if(op==='react'){reactionPicker(id);return}
@@ -449,9 +468,102 @@ async function chatAction(op,id,emoji){
  if(op==='file'){
   const src=escape(await fileURL(m,false));
   if(messages.get(id)?.attachment!==m.attachment)return;
-  modal('Attachment',m.kind==='image'?`<img style="width:100%" src="${src}" alt="Shared image">`:m.kind==='voice'?`<audio controls autoplay src="${src}"></audio>`:`<video controls autoplay style="width:100%" src="${src}"></video>`,undefined,id);
+  const preview=m.kind==='image'?`<img style="width:100%" src="${src}" alt="Shared image">`:m.kind==='voice'?`<audio controls autoplay src="${src}"></audio>`:`<video controls autoplay style="width:100%" src="${src}"></video>`;
+  const actions=m.kind==='voice'?'':`<div class="media-actions"><button type="button" id="saveMedia">Save</button><button type="button" id="forwardMedia">Forward</button><button type="button" id="deleteMedia" class="danger">Delete</button></div>`;
+  modal('Attachment',preview+actions,undefined,id);
+  button('saveMedia',()=>saveAttachment(m));
+  button('forwardMedia',()=>forwardAttachment(m));
+  button('deleteMedia',()=>deleteOptions(m));
  }
 }
+async function saveAttachment(m){
+ if(!m.attachment||m.view_once||m.deleted_at)return;
+ const response=await fetch(await fileURL(m,false),{cache:'no-store'});
+ if(!response.ok)throw Error('Could not download this attachment.');
+ const data=await response.blob();
+ if(messages.get(m.id)?.attachment!==m.attachment)return;
+ const url=URL.createObjectURL(data),link=document.createElement('a');
+ link.href=url;link.download=m.attachment;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+function forwardAttachment(m){
+ if(!m.attachment||m.view_once||m.deleted_at)return;
+ const destinations=conversationList.filter(chat=>chat.id!==m.conversation);
+ const items=destinations.map(chat=>`<button type="button" data-dest="${chat.id}">${escape(personName(chat.peer))}</button>`).join('');
+ modal('Forward to',`<div class="account-actions">${items||'<p>Start another chat to forward this attachment.</p>'}</div><div class="error" role="alert"></div>`,undefined,m.id);
+ const form=$('dialogForm'),buttons=[...form.querySelectorAll('[data-dest]')],nonces=new Map();
+ for(const button of buttons)button.onclick=async()=>{
+  const target=button.dataset.dest;
+  if(!nonces.has(target))nonces.set(target,crypto.randomUUID());
+  buttons.forEach(b=>b.disabled=true);
+  try{
+   await api('/messages/'+m.id+'/forward','POST',{conversation:target,client_message_id:nonces.get(target)});
+   if(form.isConnected)$('modal').close();
+   toast('Forwarded to '+personName(people[target]));
+  }catch(e){
+   form.querySelector('.error').textContent=reason(e);
+   buttons.forEach(b=>b.disabled=false);
+  }
+ };
+}
+
+async function viewOnce(m){
+ if(closeOnceViewer||document.hidden)return;
+ const dialog=document.createElement('dialog'),controller=new AbortController();
+ dialog.className='private-view';
+ dialog.innerHTML='<button type="button" aria-label="Close">Close</button><p role="status">Opening…</p>';
+ document.body.append(dialog);
+ let url=null;
+ function close(){
+  if(!dialog.isConnected)return;
+  controller.abort();
+  dialog.querySelector('video')?.pause();
+  dialog.remove();
+  if(url)URL.revokeObjectURL(url);
+  closeOnceViewer=null;
+ }
+ close.message=m.id;closeOnceViewer=close;
+ const options={signal:controller.signal};
+ dialog.querySelector('button').onclick=close;
+ dialog.oncancel=close;
+ dialog.oncontextmenu=dialog.ondragstart=e=>e.preventDefault();
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)close()},options);
+ window.addEventListener('pagehide',close,options);
+ window.addEventListener('blur',close,options);
+ dialog.showModal();
+ try{
+  const response=await fetch(appURL+'/api/app/messages/'+m.id+'/open',{
+   method:'POST',headers:{Authorization:pb.authStore.token,'X-App-Device':device},
+   cache:'no-store',signal:controller.signal,redirect:'error'
+  });
+  if(!response.ok)throw Error('This media is unavailable or already opened.');
+  const data=await response.blob();
+  if(!dialog.isConnected)return;
+  url=URL.createObjectURL(data);
+  const video=m.kind==='video',media=document.createElement(video?'video':'img');
+  media.draggable=false;
+  if(video){
+   media.playsInline=true;media.disablePictureInPicture=true;media.disableRemotePlayback=true;
+   media.onended=close;
+   media.onclick=()=>media.paused?media.play().catch(()=>{}):media.pause();
+  }else media.alt='View once photo';
+  media.onerror=()=>{close();toast('Could not display this media.')};
+  media.src=url;
+  dialog.querySelector('p').replaceWith(media);
+  if(video)media.play().catch(()=>{
+   if(!dialog.isConnected)return;
+   const play=document.createElement('button');play.textContent='Play video';
+   play.onclick=()=>media.play().then(()=>play.remove()).catch(()=>toast('Unable to play video.'));
+   dialog.append(play);
+  });
+ }catch(e){
+  if(dialog.isConnected)dialog.querySelector('p').textContent=reason(e);
+ }finally{
+  if(conversation===m.conversation)sync().catch(()=>{});
+ }
+}
+
 function deleteOptions(message){
  const ownsMessage=message.sender===usr()&&!message.deleted_at;
  const everyone=ownsMessage?'<button type="button" id="deleteForEveryone" class="danger">Delete for everyone</button>':'';
@@ -502,19 +614,31 @@ async function setReaction(id,emoji){
   render();
  }finally{pendingReactions.delete(id)}
 }
-function renderPending(){$('pending').innerHTML=(reply?`<div class="notice">Replying to ${escape((reply.text||reply.kind).slice(0,90))} <button id="clearReply" type="button" class="link">Remove</button></div>`:'')+(attachment?`<div class="notice">${escape(attachment.name)} <button id="clearFile" type="button" class="link">Remove</button></div>`:'');button('clearReply',()=>{reply=null;renderPending()});button('clearFile',()=>{attachment=null;$('file').value='';renderPending()})}
+function renderPending(){
+ const visual=attachment&&/^(image|video)\//.test(attachment.type);
+ const once=visual?`<label class="remove-photo"><input type="checkbox" id="viewOnce" ${onceFile===attachment?'checked':''}> View once</label>`:'';
+ const hint=visual&&onceFile===attachment?'<p class="once-hint">One opening. Android blocks screenshots. Browsers cannot block screen capture. Any caption stays in your draft.</p>':'';
+ const quote=reply?`<div class="notice">Replying to ${escape((reply.text||reply.kind).slice(0,90))} <button id="clearReply" type="button" class="link">Remove</button></div>`:'';
+ const file=attachment?`<div class="notice media-pending"><span>${escape(attachment.name)}</span>${once}<button id="clearFile" type="button" class="link">Remove</button>${hint}</div>`:'';
+ $('pending').innerHTML=quote+file;
+ button('clearReply',()=>{reply=null;renderPending()});
+ button('clearFile',()=>{attachment=null;onceFile=null;$('file').value='';renderPending()});
+ if($('viewOnce'))$('viewOnce').onchange=e=>{onceFile=e.target.checked?attachment:null;renderPending();$('viewOnce').focus()};
+}
 async function send(text,inCall){
- if(!conversation||!text&&!attachment)return;
+ if(!conversation||!text&&(inCall||!attachment))return;
  const file=inCall?null:attachment;
- const key=[conversation,text,file?.name||'',reply?.id||'',inCall].join('|');
+ const once=!!file&&file===onceFile;
+ if(once)text='';
+ const key=[conversation,text,file?.name||'',reply?.id||'',inCall,once].join('|');
  const nonce=pendingSend?.key===key?pendingSend.nonce:crypto.randomUUID();pendingSend={key,nonce};
  const fields={conversation,text,client_message_id:nonce,kind:file?(file.type.startsWith('image/')?'image':file.type.startsWith('audio/')?'voice':'video'):'text',reply_to:reply?.id||'',in_call:inCall};
  const body=file?new FormData():fields;
  if(file){for(const [k,v] of Object.entries(fields))body.set(k,String(v));body.set('attachment',file)}
- const result=await api('/messages','POST',body);
+ const result=await api(once?'/messages/view-once':'/messages','POST',body);
  if(conversation!==fields.conversation||!$('pending'))return;
  rememberMessage(result);
- pendingSend=null;if(!inCall){reply=null;attachment=null;$('file').value='';renderPending()}render(true);
+ pendingSend=null;if(!inCall&&attachment===file){reply=null;onceFile=null;attachment=null;$('file').value='';renderPending()}render(true);
 }
 let readKey,deliveredKey;
 function markDelivered(){if(!conversation)return;const last=ordered().filter(m=>m.sender!==usr()).at(-1);if(last&&last.id!==deliveredKey){deliveredKey=last.id;api('/conversations/'+conversation+'/delivered','PUT',{message:last.id}).catch(()=>deliveredKey=null)}}
@@ -568,6 +692,7 @@ async function subscribe(){
 function updatePresence(){const p=membership.find(m=>m.user!==usr());if(p&&$('status'))$('status').textContent=Date.parse(p.typing_until)>Date.now()?'Typing…':Date.parse(p.presence_until)>Date.now()?'Online':'Connected'}
 function modal(title,fields,action,messageId=''){
  const d=$('modal');if(d.open)d.close();
+ d.onclose=()=>{if(!d.open)d.replaceChildren()};
  d.dataset.message=messageId;
  d.innerHTML=`<div class="row"><h2 style="flex:1">${escape(title)}</h2><button type="button" id="closeModal" aria-label="Close">✕</button></div><form id="dialogForm">${fields}</form>`;
  button('closeModal',()=>d.close());if(action)form('dialogForm',action);d.showModal();
@@ -857,6 +982,12 @@ async function init(){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&usr()){tick();sync().catch(()=>{})}});
 window.addEventListener('online',()=>{if(usr()){tick();sync().catch(()=>{})}});
 window.addEventListener('hashchange',init);
-navigator.serviceWorker?.addEventListener('message',()=>{if(usr()){refreshCall().catch(()=>{});sync().catch(()=>{})}});
+navigator.serviceWorker?.addEventListener('message',event=>{
+ if(event.data?.type==='chat-visible'){
+  const visible=!!usr()&&!document.hidden&&document.hasFocus()&&conversation===event.data.id&&
+   !closeOnceViewer&&!$('modal')?.open&&(!call||$('call')?.classList.contains('min'));
+  event.ports[0]?.postMessage(visible);
+ }else if(usr()){refreshCall().catch(()=>{});sync().catch(()=>{})}
+});
 init().catch(e=>{gate();toast(reason(e))});
 

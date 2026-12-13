@@ -176,6 +176,15 @@ func removeConversation(app core.App, id, user, scope string) error {
 		}
 		// Persist individual hides so reopening the chat never reveals its old history.
 		params := dbx.Params{"chat": chat.Id, "user": user}
+		private, err := tx.FindRecordsByFilter("messages", "conversation = {:chat} && view_once = true && opened_at = '' && deleted_at = '' && sender != {:user}", "", 0, 0, params)
+		if err != nil {
+			return err
+		}
+		for _, msg := range private {
+			if err := retireHiddenMedia(tx, msg.Id, user); err != nil {
+				return err
+			}
+		}
 		var ids []string
 		err = tx.DB().NewQuery("SELECT id FROM messages WHERE conversation={:chat} AND NOT EXISTS (SELECT 1 FROM message_hides h WHERE h.message=messages.id AND h.user={:user})").Bind(params).Column(&ids)
 		if err != nil {

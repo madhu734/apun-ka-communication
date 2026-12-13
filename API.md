@@ -21,7 +21,7 @@ Use `GET /api/collections/{name}/records`, standard PocketBase filters, sort and
 | `conversations` | `id,members,created,updated`. Exactly two members. |
 | `message_requests` | `id,sender,recipient,note,created,updated`. Only the sender and recipient receive realtime events. |
 | `conversation_members` | `conversation,user,read_through,read_id,delivered_through,delivered_id,presence_until,typing_until`, plus timestamps. |
-| `messages` | `id,conversation,sender,text,client_message_id,kind,attachment,attachment_bytes,reply_to,in_call,deleted_at,created,updated`. A set `deleted_at` means only a deletion placeholder remains. |
+| `messages` | `id,conversation,sender,text,client_message_id,kind,attachment,attachment_bytes,reply_to,in_call,view_once,opened_at,deleted_at,created,updated`. A set `deleted_at` means only a deletion placeholder remains. |
 | `message_hides` | `id,user,message,conversation,created,updated`. Private to the account that hid the message. Subscribe to `message_hides/*` to evict cached messages on the user's other devices. |
 | `message_reactions` | `id,conversation,message,user,emoji,created,updated`. One reaction per user per message. |
 | `calls` | `id,conversation,caller,receiver,kind,room,status,ring_expires_at,accepted_at,connected_at,ended_at,created,updated`. |
@@ -43,6 +43,9 @@ All paths below start at `/api/app`. Collection writes for chat, calls, membersh
 | POST `/message-requests` | `{recipient,note?}`. Returns `{request,direction}` for a pending request or `{conversation}` for an existing chat. |
 | POST `/message-requests/{id}/accept` | Recipient only. Returns `{conversation}` and saves any introductory note as a message. |
 | DELETE `/message-requests/{id}` | Sender cancels or recipient declines a pending request. Returns 204. |
+| POST `/messages/view-once` | Multipart image or video with the normal message fields and no caption. The response has `view_once=true` and no public attachment. Retries use the same message ID. |
+| POST `/messages/{id}/open` | Only the recipient can consume a one-time attachment. One response streams the bytes with `Cache-Control: private, no-store`. The server marks `opened_at` before streaming and discards the file even on interruption. Later attempts return 409. |
+| POST `/messages/{id}/forward` | `{conversation,client_message_id}` creates an independent copy of an accessible, ordinary photo or video in a chat the caller belongs to. Use a stable client ID on retries. |
 | POST `/messages` | JSON `{conversation,text,client_message_id,kind,reply_to?,in_call?}` for text. For media, send those fields as multipart with `attachment`; `kind` is `image`, `voice` or `video`. Returns record as 201, or 200 on retry with the same sender and client ID. |
 | PATCH `/messages/{id}` | `{text}`. Sender only. Returns record. |
 | DELETE `/messages/{id}?scope=me` | Hides the message for the current account across its devices, 204. Other participants keep their own copy. |

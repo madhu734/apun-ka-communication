@@ -84,3 +84,16 @@ dialog{border:1px solid var(--line);border-radius:22px;padding:25px;background:v
 
 .android-download{display:inline-flex;align-items:center;min-height:44px;color:var(--green);font-weight:650;text-underline-offset:3px}
 .panel>.android-download{margin-top:12px}
+
+.bubble-actions,.media-pending,.media-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.media-pending span{overflow-wrap:anywhere;flex:1;min-width:80px}
+.media-pending .remove-photo{margin:0;white-space:nowrap}
+.once-hint{width:100%;font-size:13px;margin:3px 0}
+.message .once-open,.media-actions button{font-weight:650;font-size:14px;min-height:40px;padding:8px 12px;border-radius:12px;background:#e8f2e8;color:#184936}
+.media-actions{margin-top:12px}
+.media-actions .danger{color:#a12e2e;background:#fff0ee}
+dialog.private-view{background:#08100f;color:white;width:min(96vw,960px);max-width:96vw;max-height:96dvh;user-select:none}
+.private-view::backdrop{background:#000e}
+.private-view button{display:block;color:white;margin-left:auto;padding:12px}
+.private-view img,.private-view video{display:block;max-height:75dvh;width:100%;object-fit:contain;-webkit-touch-callout:none}
+@media print{.private-view{display:none!important}}

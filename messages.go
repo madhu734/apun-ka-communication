@@ -91,6 +91,18 @@ func (s *service) people(e *core.RequestEvent) error {
 }
 
 func (s *service) sendMessage(e *core.RequestEvent) error {
+	return s.createMessage(e, false, "")
+}
+
+func (s *service) sendOnce(e *core.RequestEvent) error {
+	return s.createMessage(e, true, "")
+}
+
+func (s *service) forwardMessage(e *core.RequestEvent) error {
+	return s.createMessage(e, false, e.Request.PathValue("id"))
+}
+
+func (s *service) createMessage(e *core.RequestEvent, once bool, forwardID string) error {
 	var body struct {
 		Conversation string `json:"conversation" form:"conversation"`
 		Text         string `json:"text" form:"text"`
@@ -102,13 +114,25 @@ func (s *service) sendMessage(e *core.RequestEvent) error {
 	if e.BindBody(&body) != nil || len(body.ClientID) == 0 || len(body.ClientID) > 64 || len(body.Text) > 10000 {
 		return apiError(e, errInvalid)
 	}
+	if once && (body.Kind != "image" && body.Kind != "video" || body.Text != "" || body.InCall) {
+		return apiError(e, errInvalid)
+	}
 	var attachment *filesystem.File
-	if body.Kind != "text" {
+	if forwardID != "" {
+		body.Kind = "text"
+		body.ReplyTo = ""
+		body.InCall = false
+	} else if body.Kind != "text" {
 		files, err := e.FindUploadedFiles("attachment")
 		if err != nil || len(files) != 1 || files[0].Size > attachmentMax || files[0].Size <= 0 {
 			return apiError(e, errInvalid)
 		}
 		attachment = files[0]
+		if once {
+			if err := validateVisual(attachment, body.Kind); err != nil {
+				return apiError(e, err)
+			}
+		}
 	} else if strings.TrimSpace(body.Text) == "" {
 		return apiError(e, errInvalid)
 	}
@@ -126,7 +150,7 @@ func (s *service) sendMessage(e *core.RequestEvent) error {
 		}
 		msg, err = tx.FindFirstRecordByFilter("messages", "sender = {:s} && client_message_id = {:id}", dbx.Params{"s": e.Auth.Id, "id": body.ClientID})
 		if err == nil {
-			if msg.GetString("conversation") != conv.Id {
+			if msg.GetString("conversation") != conv.Id || msg.GetBool("view_once") != once {
 				return errConflict
 			}
 			if err := checkMessageHide(tx, msg.Id, e.Auth.Id); err != nil {
@@ -137,6 +161,27 @@ func (s *service) sendMessage(e *core.RequestEvent) error {
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		if forwardID != "" {
+			source, err := messageInConversation(tx, forwardID, e.Auth.Id)
+			if err != nil {
+				return err
+			}
+			kind := source.GetString("kind")
+			if source.GetBool("view_once") || !source.GetDateTime("deleted_at").IsZero() || source.GetString("attachment") == "" || (kind != "image" && kind != "video") {
+				return errMissing
+			}
+			fs, err := tx.NewFilesystem()
+			if err != nil {
+				return err
+			}
+			defer fs.Close()
+			attachment, err = fs.GetReuploadableFile(source.BaseFilesPath()+"/"+source.GetString("attachment"), false)
+			if err != nil {
+				return err
+			}
+			body.Kind = kind
+			body.Text = source.GetString("text")
 		}
 		if body.ReplyTo != "" {
 			reply, err := messageInConversation(tx, body.ReplyTo, e.Auth.Id)
@@ -163,11 +208,20 @@ func (s *service) sendMessage(e *core.RequestEvent) error {
 			if used+attachment.Size > mediaQuota || !diskAllowsUpload(tx.DataDir()) {
 				return errQuota
 			}
-			msg.Set("attachment", attachment)
+			if once {
+				msg.Set("view_once", true)
+			} else {
+				msg.Set("attachment", attachment)
+			}
 			msg.Set("attachment_bytes", attachment.Size)
 		}
 		if err := tx.Save(msg); err != nil {
 			return err
+		}
+		if once {
+			if err := saveOnceMedia(tx, msg.Id, attachment); err != nil {
+				return err
+			}
 		}
 		if err := revealConversation(tx, conv); err != nil {
 			return err
@@ -244,6 +298,11 @@ func (s *service) deleteMessage(e *core.RequestEvent) error {
 			hide.Set("user", e.Auth.Id)
 			hide.Set("message", msg.Id)
 			hide.Set("conversation", msg.GetString("conversation"))
+			if msg.GetBool("view_once") {
+				if err := retireHiddenMedia(tx, msg.Id, e.Auth.Id); err != nil {
+					return err
+				}
+			}
 			return tx.Save(hide)
 		}
 		if msg.GetString("sender") != e.Auth.Id {
@@ -258,6 +317,11 @@ func (s *service) deleteMessage(e *core.RequestEvent) error {
 		}
 		for _, reaction := range reactions {
 			if err := tx.Delete(reaction); err != nil {
+				return err
+			}
+		}
+		if msg.GetBool("view_once") {
+			if err := deleteRelated(tx, "once_media", "message = {:id}", dbx.Params{"id": msg.Id}); err != nil {
 				return err
 			}
 		}
@@ -292,7 +356,7 @@ func (s *service) editMessage(e *core.RequestEvent) error {
 		if err != nil {
 			return err
 		}
-		if msg.GetString("sender") != e.Auth.Id || !msg.GetDateTime("deleted_at").IsZero() {
+		if msg.GetBool("view_once") || msg.GetString("sender") != e.Auth.Id || !msg.GetDateTime("deleted_at").IsZero() {
 			return errMissing
 		}
 		msg.Set("text", body.Text)
