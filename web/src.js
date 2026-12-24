@@ -203,7 +203,7 @@ function showAvatar(circle,person,name,thumb='96x96'){
   image.alt='';
   image.referrerPolicy='no-referrer';
   image.onload=()=>{if(circle.isConnected&&circle.textContent===label)circle.replaceChildren(image)};
-  image.src=pb.files.getURL({collectionName:'users',id:person.id},person.avatar,{token,thumb});
+  image.src=realtime.files.getURL({collectionName:'users',id:person.id},person.avatar,{token,thumb});
  }).catch(()=>{});
 }
 function renderOwnProfile(){
@@ -451,7 +451,7 @@ async function fileAccessToken(){
  }
  return fileTokenRequest;
 }
-async function fileURL(m,thumb){return pb.files.getURL(m,m.attachment,{token:await fileAccessToken(),...(thumb?{thumb:'400x0'}:{})})}
+async function fileURL(m,thumb){return realtime.files.getURL(m,m.attachment,{token:await fileAccessToken(),...(thumb?{thumb:'400x0'}:{})})}
 async function loadPreviews(box){for(const img of box.querySelectorAll('[data-preview]')){try{const url=await fileURL(messages.get(img.dataset.preview),true);if(img.isConnected)img.src=url}catch{}}}
 async function chatAction(op,id,emoji){
  const m=messages.get(id);if(!m)return;
@@ -535,7 +535,7 @@ async function viewOnce(m){
  window.addEventListener('blur',close,options);
  dialog.showModal();
  try{
-  const response=await fetch(appURL+'/api/app/messages/'+m.id+'/open',{
+  const response=await fetch(pocketBaseURL+'/api/app/messages/'+m.id+'/open',{
    method:'POST',headers:{Authorization:pb.authStore.token,'X-App-Device':device},
    cache:'no-store',signal:controller.signal,redirect:'error'
   });

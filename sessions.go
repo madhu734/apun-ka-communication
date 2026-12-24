@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"strings"
 	"time"
 
@@ -150,13 +151,17 @@ func (s *service) sessionRoutes(serve *core.ServeEvent) {
 					return e.UnauthorizedError("This device session has ended.", nil)
 				}
 				e.Set(sessionKey, session)
+				allowMediaTransfer(e)
 			}
 			if strings.HasPrefix(e.Request.URL.Path, "/api/files/") {
 				token := e.Request.URL.Query().Get("token")
 				if token != "" {
 					user, err := e.App.FindAuthRecordByToken(token, core.TokenTypeFile)
-					if err == nil && user.Collection().Name == "users" && tokenSession(e.App, token, user) == nil {
-						return e.NotFoundError("Record unavailable", nil)
+					if err == nil && user.Collection().Name == "users" {
+						if tokenSession(e.App, token, user) == nil {
+							return e.NotFoundError("Record unavailable", nil)
+						}
+						_ = http.NewResponseController(e.Response).SetWriteDeadline(time.Now().Add(45 * time.Minute))
 					}
 				}
 			}

@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"net/http"
+	"strings"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 	m "github.com/pocketbase/pocketbase/migrations"
@@ -30,4 +33,22 @@ func uploadLimits(app core.App) error {
 		}
 	}
 	return nil
+}
+
+// PocketBase's five-minute default can interrupt a full-size upload below
+// 14 Mbit/s. Allow longer transfers only after verifying the session.
+func allowMediaTransfer(e *core.RequestEvent) {
+	path := e.Request.URL.Path
+	message := e.Request.Method == http.MethodPost && (path == "/api/app/messages" || path == "/api/app/messages/view-once")
+	profile := e.Request.Method == http.MethodPatch && path == "/api/collections/users/records/"+e.Auth.Id
+	upload := (message || profile) && strings.HasPrefix(e.Request.Header.Get("Content-Type"), "multipart/form-data")
+	open := e.Request.Method == http.MethodPost && strings.HasPrefix(path, "/api/app/messages/") && strings.HasSuffix(path, "/open")
+	if upload || open {
+		controller := http.NewResponseController(e.Response)
+		deadline := time.Now().Add(45 * time.Minute)
+		if upload {
+			_ = controller.SetReadDeadline(deadline)
+		}
+		_ = controller.SetWriteDeadline(deadline)
+	}
 }
