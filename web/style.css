@@ -83,7 +83,15 @@ dialog{border:1px solid var(--line);border-radius:22px;padding:25px;background:v
 .receipt{font-size:11px;letter-spacing:-2px;padding-right:2px;color:#758880}.receipt.seen{color:#168b87}
 
 .android-download{display:inline-flex;align-items:center;min-height:44px;color:var(--green);font-weight:650;text-underline-offset:3px}
-.panel>.android-download{margin-top:12px}
+.panel>.apk-options{margin-top:20px;border-top:1px solid var(--line);padding-top:14px}
+.apk-options{display:grid;gap:6px}
+.apk-options .android-download{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px 10px;padding:11px 13px;border-radius:12px;font-size:14px;text-decoration:none}
+.apk-options .android-download[data-apk=arm64]{background:#153c2f;color:#fff}
+.apk-options .android-download[data-apk=arm64]:hover{background:#245842}
+.apk-options .android-download[data-apk=universal]{border:1px solid var(--line)}
+.apk-options .android-download[data-apk=universal]:hover{background:#eef4ed}
+.apk-options small{font-size:12px;font-weight:500}
+.apk-options a:focus-visible{outline:3px solid #478c6b;outline-offset:2px}
 
 .bubble-actions,.media-pending,.media-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .media-pending span{overflow-wrap:anywhere;flex:1;min-width:80px}
