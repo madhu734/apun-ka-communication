@@ -11,9 +11,12 @@ pid=$!
 trap 'kill "$pid" || true; rm -rf "$tmp"' EXIT
 curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$base/api/app/health" | jq -e '.maxUploadBytes == 524288000'
 device="X-App-Device: $(cat /proc/sys/kernel/random/uuid)"
-token=$(curl -fsS -H "$device" -H 'Content-Type: application/json' \
+curl -fsS --haproxy-protocol "$base/api/app/health" | jq -e '.status == "ok"'
+login=$(curl -fsS -H "$device" -H 'Content-Type: application/json' \
   -d "{\"identity\":\"$BOOTSTRAP_USER1_EMAIL\",\"password\":\"$BOOTSTRAP_USER1_PASSWORD\"}" \
-  "$base/api/collections/users/auth-with-password" | jq -er '.token')
+  "$base/api/collections/users/auth-with-password")
+token=$(jq -er '.token' <<< "$login")
+member=$(jq -er '.record.id' <<< "$login")
 auth="Authorization: $token"
 curl -fsS -H "$auth" "$base/api/app/account/session" | jq -e '.active'
 chat=$(curl -fsS -H "$auth" "$base/api/collections/conversations/records" | jq -er '.items[0].id')
@@ -33,4 +36,16 @@ for route in messages messages/view-once; do
       test "$code" = 413
     fi
   done
+done
+for size in 524288000 524288001; do
+  truncate -s "$size" "$file"
+  code=$(curl -sS -X PATCH -o "$tmp/result" -w '%{http_code}' -H "$auth" -H "$device" \
+    -F "avatar=@$file" "$base/api/collections/users/records/$member")
+  echo "avatar $size bytes: HTTP $code"
+  if [ "$size" = 524288000 ]; then
+    test "$code" = 200
+    jq -e '.avatar != ""' "$tmp/result"
+  else
+    test "$code" = 400 || test "$code" = 413
+  fi
 done
