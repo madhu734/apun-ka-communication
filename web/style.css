@@ -88,7 +88,7 @@ dialog{border:1px solid var(--line);border-radius:22px;padding:25px;background:v
 .apk-options .android-download{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px 10px;padding:11px 13px;border-radius:12px;font-size:14px;text-decoration:none}
 .apk-options .android-download[data-apk=arm64]{background:#153c2f;color:#fff}
 .apk-options .android-download[data-apk=arm64]:hover{background:#245842}
-.apk-options .android-download[data-apk=universal]{border:1px solid var(--line)}
+.apk-options .android-download[data-apk=universal]{border:0;font-size:13px;font-weight:500;text-decoration:underline}
 .apk-options .android-download[data-apk=universal]:hover{background:#eef4ed}
 .apk-options small{font-size:12px;font-weight:500}
 .apk-options a:focus-visible{outline:3px solid #478c6b;outline-offset:2px}
