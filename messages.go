@@ -12,7 +12,8 @@ import (
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 )
 
-const attachmentMax = 50 << 20
+const attachmentMax = 500 << 20
+const uploadBodyMax = attachmentMax + (1 << 20) // multipart fields and framing
 const mediaQuota = 2 << 30
 
 func init() { m.Register(messageDeletionSchema, nil, "1794780000_message_deletion.go") }
@@ -124,8 +125,11 @@ func (s *service) createMessage(e *core.RequestEvent, once bool, forwardID strin
 		body.InCall = false
 	} else if body.Kind != "text" {
 		files, err := e.FindUploadedFiles("attachment")
-		if err != nil || len(files) != 1 || files[0].Size > attachmentMax || files[0].Size <= 0 {
+		if err != nil || len(files) != 1 || files[0].Size <= 0 {
 			return apiError(e, errInvalid)
+		}
+		if files[0].Size > attachmentMax {
+			return e.JSON(413, map[string]any{"status": 413, "message": "Choose a file of 500 MiB or less."})
 		}
 		attachment = files[0]
 		if once {

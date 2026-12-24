@@ -34,7 +34,7 @@ func profileSchema(app core.App) error {
 		return err
 	}
 	avatar := users.Fields.GetByName("avatar").(*core.FileField)
-	avatar.MaxSize = 3 << 20
+	avatar.MaxSize = attachmentMax
 	avatar.MimeTypes = []string{"image/jpeg", "image/png", "image/webp", "image/gif"}
 	avatar.Thumbs = []string{"96x96", "192x192"}
 	avatar.Protected = true

@@ -9,7 +9,7 @@ services:
         required: false
     environment:
       APP_WEB_DIR: /app/web
-      APP_PROXY_CIDR: ${APP_PROXY_CIDR:-172.16.16.11/32}
+      APP_PROXY_HOST: coolify-proxy
     networks: [default, proxy]
     labels:
       - traefik.enable=true

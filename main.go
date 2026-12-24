@@ -5,7 +5,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -49,8 +48,8 @@ func main() {
 				return web(e)
 			})
 		}
-		if cidr := os.Getenv("APP_PROXY_CIDR"); cidr != "" {
-			prefix, err := netip.ParsePrefix(cidr)
+		if host, cidr := os.Getenv("APP_PROXY_HOST"), os.Getenv("APP_PROXY_CIDR"); host != "" || cidr != "" {
+			policy, err := trustedProxyPolicy(app, host, cidr)
 			if err != nil {
 				return err
 			}
@@ -61,12 +60,7 @@ func main() {
 			e.Listener = &proxyproto.Listener{
 				Listener:          delegate,
 				ReadHeaderTimeout: 3 * time.Second,
-				ConnPolicy: func(opts proxyproto.ConnPolicyOptions) (proxyproto.Policy, error) {
-					if addr, ok := opts.Upstream.(*net.TCPAddr); ok && prefix.Contains(addr.AddrPort().Addr().Unmap()) {
-						return proxyproto.USE, nil
-					}
-					return proxyproto.REJECT, nil
-				},
+				ConnPolicy:        policy,
 			}
 			e.Server.Protocols = new(http.Protocols)
 			e.Server.Protocols.SetHTTP1(true)
@@ -102,8 +96,8 @@ func main() {
 		auth.POST("/calls/{id}/end", cfg.changeCall("end"))
 		auth.POST("/calls/{id}/token", cfg.callToken)
 		auth.PUT("/calls/{id}/secure", cfg.secureCall)
-		auth.POST("/messages", cfg.sendMessage).Bind(apis.BodyLimit(51 << 20))
-		auth.POST("/messages/view-once", cfg.sendOnce).Bind(apis.BodyLimit(51 << 20))
+		auth.POST("/messages", cfg.sendMessage).Bind(apis.BodyLimit(uploadBodyMax))
+		auth.POST("/messages/view-once", cfg.sendOnce).Bind(apis.BodyLimit(uploadBodyMax))
 		auth.POST("/messages/{id}/open", cfg.openOnce)
 		auth.POST("/messages/{id}/forward", cfg.forwardMessage).Bind(apis.BodyLimit(8192))
 		auth.PATCH("/messages/{id}", cfg.editMessage)
@@ -163,7 +157,7 @@ func (s *service) health(e *core.RequestEvent) error {
 	if _, err := s.app.FindCollectionByNameOrId("calls"); err != nil {
 		return e.JSON(503, map[string]any{"status": "unavailable"})
 	}
-	return e.JSON(200, map[string]any{"status": "ok", "callingConfigured": s.room != nil})
+	return e.JSON(200, map[string]any{"status": "ok", "callingConfigured": s.room != nil, "maxUploadBytes": attachmentMax})
 }
 
 func (s *service) bootstrap() error {

@@ -3,6 +3,8 @@ import './style.css';
 
 const pocketBaseURL=import.meta.env.VITE_PB_URL||'https://pb.tmadhu.me';
 const appURL=location.hostname==='chat.tmadhu.me'&&!import.meta.env.VITE_PB_URL?location.origin:pocketBaseURL;
+const maxUploadBytes=500*1024*1024;
+const uploadSizeError='Choose a file of 500 MiB or less.';
 const pb=new PocketBase(appURL);
 // The public PocketBase route streams events without the web proxy's buffering.
 const realtime=appURL===pocketBaseURL?pb:new PocketBase(pocketBaseURL,pb.authStore);
@@ -105,13 +107,13 @@ async function signout(remote=false){if(!remote){try{if(notificationDevice)await
 }
 
 async function shell(){
- app.innerHTML=`<section class="shell"><aside class="side">${logo}<div class="chat-nav"><h2>Chats</h2><div class="chat-nav-actions"><button id="findPeople" type="button">Find people</button><button id="requests" type="button">Requests <span id="requestCount" hidden></span></button></div><nav id="contacts" class="contacts" aria-label="Chats"></nav></div><button class="me" id="settings"><span class="circle">⚙</span><span class="name">Account<span class="sub">Settings</span></span></button></aside><section class="pane"><header class="bar"><span class="circle" id="avatar">–</span><div><strong id="peer">Conversations</strong><span id="status" class="sub">Connecting…</span></div><div class="actions" id="chatActions" hidden><button class="icon" id="deleteChat" type="button" aria-label="Delete conversation" title="Delete conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg></button>${icon('audio','phone','Start audio call')}${icon('video','video','Start video call')}</div></header><div id="timeline" class="timeline" aria-label="Messages"></div><form id="composer" class="composer" hidden><div id="pending"></div><div class="compose-row">${icon('attach','attach','Attach media')}${icon('voice','mic','Record voice note')}<input id="file" type="file" accept="image/jpeg,image/png,image/webp,audio/*,video/mp4,video/webm" hidden><textarea id="text" aria-label="Message" placeholder="Write a message…" rows="1"></textarea><button class="primary" type="submit">Send</button></div></form></section></section><dialog id="modal"></dialog><section id="call" hidden aria-label="Active call"></section>`;
+ app.innerHTML=`<section class="shell"><aside class="side">${logo}<div class="chat-nav"><h2>Chats</h2><div class="chat-nav-actions"><button id="findPeople" type="button">Find people</button><button id="requests" type="button">Requests <span id="requestCount" hidden></span></button></div><nav id="contacts" class="contacts" aria-label="Chats"></nav></div><button class="me" id="settings"><span class="circle">⚙</span><span class="name">Account<span class="sub">Settings</span></span></button></aside><section class="pane"><header class="bar"><span class="circle" id="avatar">–</span><div><strong id="peer">Conversations</strong><span id="status" class="sub">Connecting…</span></div><div class="actions" id="chatActions" hidden><button class="icon" id="deleteChat" type="button" aria-label="Delete conversation" title="Delete conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg></button>${icon('audio','phone','Start audio call')}${icon('video','video','Start video call')}</div></header><div id="timeline" class="timeline" aria-label="Messages"></div><form id="composer" class="composer" hidden><div id="pending"></div><div class="compose-row">${icon('attach','attach','Attach media (up to 500 MiB)')}${icon('voice','mic','Record voice note')}<input id="file" type="file" accept="image/jpeg,image/png,image/webp,audio/*,video/mp4,video/webm" hidden><textarea id="text" aria-label="Message" placeholder="Write a message…" rows="1"></textarea><button class="primary" type="submit">Send</button></div></form></section></section><dialog id="modal"></dialog><section id="call" hidden aria-label="Active call"></section>`;
  conversation=null;
  renderOwnProfile();
  button('deleteChat',confirmDeleteChat);
  button('settings',settings);button('audio',()=>startCall('audio'));button('video',()=>startCall('video'));button('attach',()=>$('file').click());button('voice',voice);
  button('findPeople',findPeople);button('requests',openRequests);
- $('file').onchange=()=>{const file=$('file').files[0];if(file?.size>50*1024*1024){toast('Choose a file under 50 MiB.');return}attachment=file;onceFile=null;pendingSend=null;renderPending()};
+ $('file').onchange=()=>{const file=$('file').files[0];if(file?.size>maxUploadBytes){$('file').value='';toast(uploadSizeError);return}attachment=file;onceFile=null;pendingSend=null;renderPending()};
  $('text').oninput=()=>{if(conversation&&!typingTimer)typingTimer=setTimeout(()=>{typingTimer=null;api('/conversations/'+conversation+'/presence','PUT',{typing:!!value('text')}).catch(()=>{})},900)};
  $('text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();$('composer').requestSubmit()}};
  form('composer',async()=>{
@@ -628,6 +630,7 @@ function renderPending(){
 async function send(text,inCall){
  if(!conversation||!text&&(inCall||!attachment))return;
  const file=inCall?null:attachment;
+ if(file?.size>maxUploadBytes)throw Error(uploadSizeError);
  const once=!!file&&file===onceFile;
  if(once)text='';
  const key=[conversation,text,file?.name||'',reply?.id||'',inCall,once].join('|');
@@ -635,7 +638,7 @@ async function send(text,inCall){
  const fields={conversation,text,client_message_id:nonce,kind:file?(file.type.startsWith('image/')?'image':file.type.startsWith('audio/')?'voice':'video'):'text',reply_to:reply?.id||'',in_call:inCall};
  const body=file?new FormData():fields;
  if(file){for(const [k,v] of Object.entries(fields))body.set(k,String(v));body.set('attachment',file)}
- const result=await api(once?'/messages/view-once':'/messages','POST',body);
+ const result=await (file?realtime:pb).send('/api/app/messages'+(once?'/view-once':''),{method:'POST',body,requestKey:null});
  if(conversation!==fields.conversation||!$('pending'))return;
  rememberMessage(result);
  pendingSend=null;if(!inCall&&attachment===file){reply=null;onceFile=null;attachment=null;$('file').value='';renderPending()}render(true);
@@ -742,18 +745,18 @@ function settings(){
 }
 function editProfile(){
  const me=pb.authStore.record;
- modal('Edit profile',`<div class="account-profile"><span class="circle" id="avatarPreview"></span><div><strong>Profile picture</strong><span class="sub">JPG, PNG, WebP or GIF · up to 3 MiB</span></div></div>
+ modal('Edit profile',`<div class="account-profile"><span class="circle" id="avatarPreview"></span><div><strong>Profile picture</strong><span class="sub">JPG, PNG, WebP or GIF · up to 500 MiB</span></div></div>
  <label for="profilePhoto">Choose a picture<input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
  ${me.avatar?'<label class="remove-photo"><input type="checkbox" id="removePhoto"> Remove current picture</label>':''}
  ${field('Display name','profileName','text','maxlength="80" autocomplete="name"')}${submit('Save profile')}`,async()=>{
   const name=value('profileName'),photo=$('profilePhoto').files[0];
   if(!name)throw Error('Enter a display name.');
-  if(photo?.size>3*1024*1024)throw Error('Choose a picture under 3 MiB.');
+  if(photo?.size>maxUploadBytes)throw Error(uploadSizeError);
   const data=new FormData();
   data.set('name',name);
   if(photo)data.set('avatar',photo);
   else if($('removePhoto')?.checked)data.set('avatar','');
-  const updated=await col('users').update(me.id,data);
+  const updated=await (photo?realtime:pb).collection('users').update(me.id,data);
   pb.authStore.save(pb.authStore.token,{...me,...updated});
   renderOwnProfile();
   settings();
@@ -764,7 +767,7 @@ function editProfile(){
  $('profilePhoto').onchange=()=>{
   const photo=$('profilePhoto').files[0],preview=$('avatarPreview');
   if(!photo){showAvatar(preview,me,value('profileName')||personName(me,'Your profile'));return}
-  if(photo.size>3*1024*1024){toast('Choose a picture under 3 MiB.');$('profilePhoto').value='';return}
+  if(photo.size>maxUploadBytes){toast(uploadSizeError);$('profilePhoto').value='';return}
   if($('removePhoto'))$('removePhoto').checked=false;
   const image=new Image(),url=URL.createObjectURL(photo);
   image.alt='';

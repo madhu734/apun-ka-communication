@@ -73,7 +73,7 @@ func schema(app core.App) error {
 	messages := collection("messages", relation("conversation", conversations, true), relation("sender", users, true),
 		&core.TextField{Name: "text", Max: 10000}, &core.TextField{Name: "client_message_id", Max: 64, Required: true},
 		&core.SelectField{Name: "kind", Required: true, Values: []string{"text", "image", "voice", "video"}},
-		&core.FileField{Name: "attachment", MaxSize: 50 * 1024 * 1024, MaxSelect: 1, Protected: true,
+		&core.FileField{Name: "attachment", MaxSize: attachmentMax, MaxSelect: 1, Protected: true,
 			MimeTypes: []string{"image/jpeg", "image/png", "image/webp", "audio/webm", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac", "video/mp4", "video/webm", "application/ogg"},
 			Thumbs:    []string{"400x0"}},
 		&core.NumberField{Name: "attachment_bytes", OnlyInt: true},
