@@ -19,7 +19,7 @@ const logo='<div class="logo"><img src="/mark.svg" alt=""><div>Easy <span class=
 const androidReleases='https://github.com/madhu734/personal_communication/releases/latest/download/';
 const freshApkURL=(phone=true)=>androidReleases+(phone?'Easy-Communication-latest.apk':'Easy-Communication-universal.apk')+'?download='+Date.now();
 const androidDownload=()=>`<div class="apk-options">
-  <a class="android-download" data-apk="arm64" href="${freshApkURL(true)}">Download Android APK <small>ARM64 · 9.56 MiB</small></a>
+  <a class="android-download" data-apk="arm64" href="${freshApkURL(true)}">Download Android APK <small>ARM64 · Recommended</small></a>
   <a class="android-download" data-apk="universal" href="${freshApkURL(false)}">Universal APK <small>If ARM64 won’t install</small></a>
 </div>`;
 const glyphs={phone:'<path d="M4 4h4l2 5-3 2a14 14 0 0 0 6 6l2-3 5 2v4c-9 2-18-7-16-16z"/>',video:'<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',attach:'<path d="m8 13 7-7a3 3 0 1 1 4 4l-9 9a5 5 0 0 1-7-7l8-8m-4 9a1.5 1.5 0 0 0 2 2l7-7"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11a6 6 0 0 0 12 0m-6 6v4m-3 0h6"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3m-9-9h3m12 0h3m-15-6 2 2m8 8 2 2m0-12-2 2m-8 8-2 2"/>'};
